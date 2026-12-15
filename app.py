@@ -1,0 +1,175 @@
+import streamlit as st
+import pandas as pd
+from pathlib import Path
+from krr_crop_system import load_knowledge, recommend
+
+st.set_page_config(
+    page_title="Agriculture Crop Selection",
+    page_icon="🌱",
+    layout="wide"
+)
+
+st.title("🌱 Agriculture Crop Selection Rule System")
+st.caption("Developed by Samreen Saboor | 16217 | KRR-A23")
+
+st.write(
+    "An intelligent crop recommendation system using "
+    "Knowledge Representation and Logical Reasoning."
+)
+
+# Load dataset and knowledge base
+data_path = Path(__file__).parent / "Crop_recommendation.csv"
+
+df, profiles, spans = load_knowledge(data_path)
+
+# Dashboard
+c1, c2, c3 = st.columns(3)
+
+c1.metric("Dataset Records", len(df))
+c2.metric("Crop Types", len(profiles))
+c3.metric("Production Rules", 24)
+
+# Sidebar inputs
+st.sidebar.header("Enter Crop Conditions")
+
+N = st.sidebar.number_input("Nitrogen (N)", 0, 300, 80)
+P = st.sidebar.number_input("Phosphorus (P)", 0, 300, 47)
+K = st.sidebar.number_input("Potassium (K)", 0, 300, 40)
+
+temperature = st.sidebar.number_input(
+    "Temperature (°C)", -10.0, 60.0, 23.0
+)
+
+humidity = st.sidebar.number_input(
+    "Humidity (%)", 0.0, 100.0, 82.0
+)
+
+ph = st.sidebar.number_input(
+    "Soil pH", 0.0, 14.0, 6.4
+)
+
+rainfall = st.sidebar.number_input(
+    "Rainfall (mm)", 0.0, 1000.0, 210.0
+)
+
+season = st.sidebar.selectbox(
+    "Season", ["Kharif", "Rabi", "Zaid"]
+)
+
+irrigation = st.sidebar.selectbox(
+    "Irrigation Available", ["No", "Yes"]
+)
+
+# Recommendation button
+if st.sidebar.button("🌱 Recommend Crop"):
+
+    facts = {
+        "N": N,
+        "P": P,
+        "K": K,
+        "temperature": temperature,
+        "humidity": humidity,
+        "ph": ph,
+        "rainfall": rainfall,
+        "season": season,
+        "irrigation": irrigation == "Yes"
+    }
+
+    results = recommend(facts, profiles, spans)
+
+    st.subheader("Crop Recommendation Results")
+
+    if results["status"] != "VALID":
+        st.error("Invalid input conditions.")
+
+    elif results["shortlist"]:
+
+        best = results["shortlist"][0]
+
+        st.success(
+            f"Best Recommended Crop: {best['crop'].title()}"
+        )
+
+        st.metric(
+            "Suitability Score",
+            f"{best['pct']}%"
+        )
+
+        st.subheader("Ranked Crop Recommendations")
+
+        ranking = pd.DataFrame([
+            {
+                "Crop": e["crop"].title(),
+                "Suitability (%)": e["pct"]
+            }
+            for e in results["shortlist"]
+        ])
+
+        st.dataframe(ranking, use_container_width=True)
+
+        st.bar_chart(
+            ranking.set_index("Crop")
+        )
+
+        with st.expander("Why was this crop recommended?"):
+            for line in best["trace"]:
+                st.write(line)
+
+            for line in best["advice"]:
+                st.info(line)
+
+    else:
+        st.warning("No suitable crop found.")
+        st.write(results["advisory"])
+
+    # Rule-firing trace
+    with st.expander("Rule-Firing Trace"):
+        for line in results["ctx"]["trace"]:
+            st.write(line)
+
+    # Warnings
+    for warning in results["ctx"]["warnings"]:
+        st.warning(warning)
+
+    # Rejected crops
+    with st.expander("Rejected Crops and Reasons"):
+        for crop in results["rejected"]:
+            st.write(
+                crop["crop"].title(),
+                ":",
+                "; ".join(crop["reasons"])
+            )
+
+# Dataset analysis
+st.divider()
+st.header("📊 Dataset Analysis")
+
+tab1, tab2, tab3, tab4 = st.tabs([
+    "Dataset",
+    "Crop Distribution",
+    "Average Rainfall",
+    "Average Temperature"
+])
+
+with tab1:
+    st.dataframe(df, use_container_width=True)
+
+with tab2:
+    st.bar_chart(df["label"].value_counts())
+
+with tab3:
+    st.bar_chart(
+        df.groupby("label")["rainfall"].mean()
+    )
+
+with tab4:
+    st.bar_chart(
+        df.groupby("label")["temperature"].mean()
+    )
+
+st.divider()
+
+st.caption(
+    "KRR Final Project | BS Artificial Intelligence | "
+    "5th Semester | Samreen Saboor"
+)
